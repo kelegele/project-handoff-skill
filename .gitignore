@@ -3,6 +3,9 @@
 /.codex/
 /AGENTS.md
 /HANDOVER.md
+
+# 归档卷：滚动摘要改造的历史交接流水，与 HANDOVER.md 同待遇，只存本地
+/docs/execution/handoff-archive/
 /scripts/agent_hook.py
 /docs/execution/agent-runs/
 

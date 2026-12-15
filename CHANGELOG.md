@@ -2,6 +2,12 @@
 
 版本号：vMAJOR.MINOR.PATCH。MINOR 功能新增、PATCH 修订、MAJOR 架构级变更。
 
+## v0.4.0 - 2026-12-15
+
+### Added
+
+- HANDOVER 瘦身启动提示：SessionStart / UserPromptSubmit 注入时若项目 HANDOVER.md 超过瘦身阈值（8KB/300 行），追加一句引导——征得用户同意后运行 `<脚本> --gc` 瘦身归档（旧项目无需事先知道 --gc 即可被引导）；阈值提升为共享常量，提示与 `--gc` 改一处同步，Kimi 纯文本注入自动覆盖
+
 ## v0.3.0 - 2026-11-22
 
 ### Added

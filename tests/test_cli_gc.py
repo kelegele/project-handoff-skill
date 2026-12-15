@@ -3,7 +3,7 @@ import hashlib
 import importlib.util
 import json
 
-from conftest import SCRIPT, make_project, run_cmd
+from conftest import SCRIPT, make_project, run_cmd, run_hook
 
 spec = importlib.util.spec_from_file_location('agent_hook', SCRIPT)
 agent_hook = importlib.util.module_from_spec(spec)
@@ -118,3 +118,29 @@ def test_gc_command_smoke(tmp_path):
     r = run_cmd(p, '--gc', home=tmp_path / 'home')
     assert r.returncode == 0, r.stderr
     assert '归档' in r.stdout or '保留' in r.stdout
+
+
+def _session_start(p):
+    return run_hook(p, event={'hook_event_name': 'SessionStart', 'session_id': 's1',
+                              'cwd': str(p), 'prompt': 'SECRET-PROMPT'})
+
+
+def test_handover_over_threshold_startup_hint(tmp_path):
+    p = make_project(tmp_path)
+    (p / 'HANDOVER.md').write_text('x' * (agent_hook.HANDOVER_GC_MAX_BYTES + 1))
+    context = json.loads(_session_start(p).stdout)['hookSpecificOutput']['additionalContext']
+    assert '--gc' in context and '瘦身' in context
+
+
+def test_handover_over_lines_startup_hint(tmp_path):
+    p = make_project(tmp_path)
+    (p / 'HANDOVER.md').write_text('\n' * (agent_hook.HANDOVER_GC_MAX_LINES + 1))
+    context = json.loads(_session_start(p).stdout)['hookSpecificOutput']['additionalContext']
+    assert '--gc' in context
+
+
+def test_handover_under_threshold_no_hint(tmp_path):
+    p = make_project(tmp_path)
+    (p / 'HANDOVER.md').write_text('# 交接\n\n- 正常小文件\n')
+    context = json.loads(_session_start(p).stdout)['hookSpecificOutput']['additionalContext']
+    assert '--gc' not in context

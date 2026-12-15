@@ -15,6 +15,10 @@ from datetime import datetime, timedelta
 
 EVENTS = {'SessionStart', 'UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd'}
 
+# HANDOVER 瘦身阈值：启动提示与 --gc 共用，改一处即两处同步。
+HANDOVER_GC_MAX_BYTES = 8192
+HANDOVER_GC_MAX_LINES = 300
+
 
 def resolve_project_root(start: Path, home: Path):
     """根解析契约（设计 §6.4）：从 start 逐级向上；每级先查 .agent-handoff.json 再查 .git；
@@ -525,8 +529,8 @@ def cmd_doctor(root: Path) -> int:
 
 
 def cmd_gc(root: Path, keep_per_agent: int = 20, min_per_agent: int = 2,
-           index_max_lines: int = 200, handover_max_bytes: int = 8192,
-           handover_max_lines: int = 300, keep_sections: int = 3) -> int:
+           index_max_lines: int = 200, handover_max_bytes: int = HANDOVER_GC_MAX_BYTES,
+           handover_max_lines: int = HANDOVER_GC_MAX_LINES, keep_sections: int = 3) -> int:
     exec_dir = root / 'docs' / 'execution'
     runs_dir = exec_dir / 'agent-runs'
     before_bytes, before_runs = _dir_size(exec_dir), _count_runs(runs_dir)
@@ -644,6 +648,14 @@ def main():
                    '先读 AGENTS.md、HANDOVER.md 及对应任务台账；沿用业务任务编号。'
                    f'结束前更新对应任务记录和 {handover.relative_to(ROOT)} 的简短摘要／入口，'
                    '并同步 HANDOVER.md，最终回复附记录路径；自动运行状态不等于任务完成。')
+        root_handover = ROOT / 'HANDOVER.md'
+        if root_handover.is_file():
+            root_text = root_handover.read_text()
+            if (len(root_text.encode()) > HANDOVER_GC_MAX_BYTES
+                    or len(root_text.splitlines()) > HANDOVER_GC_MAX_LINES):
+                script = Path(sys.argv[0]).resolve() if sys.argv[0] else 'agent_hook.py'
+                context += (f' HANDOVER.md 超过瘦身阈值（8KB/300 行）：'
+                            f'征得用户同意后可运行 `{script} --gc` 瘦身归档。')
         if args.agent == 'Kimi':
             print(context if name == 'UserPromptSubmit' else '{}')
         else:
