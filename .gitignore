@@ -1,6 +1,9 @@
 # Local project handoff configuration and records
 /.agent-handoff.json
 /.codex/
+/.zcode/
+/.qwen/
+/.pi/
 /HANDOVER.md
 
 # 归档卷：滚动摘要改造的历史交接流水，与 HANDOVER.md 同待遇，只存本地
