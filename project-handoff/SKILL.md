@@ -29,6 +29,10 @@ Install the startup instructions when the user asks to set up this workflow. For
 
 5. Read back the pointer chain. Verify on a new session when possible. Distinguish file installation, instruction loading, and actual hook execution in your report.
 
+## Feedback
+
+Found a problem or have an idea? Open an issue at https://github.com/kelegele/project-handoff-skill/issues.
+
 ## Project behavior
 
 The project root's `.agent-handoff.json` is the shared choice. Ask once per session if the file is missing. On enable, merge handoff rules and install only compatible optional hooks. On disable, save the false setting. On defer, leave the choice unset. Honor existing valid choices and report invalid settings. Switch an existing choice only at the user's request.
