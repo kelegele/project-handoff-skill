@@ -3,8 +3,9 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 
-from conftest import SCRIPT, make_project, run_hook
+from conftest import SCRIPT, _sandbox_env, make_project, run_hook
 
 spec = importlib.util.spec_from_file_location('agent_hook', SCRIPT)
 agent_hook = importlib.util.module_from_spec(spec)
@@ -53,10 +54,10 @@ def test_no_marker_returns_none(tmp_path):
 def test_central_copy_script_records_by_event_cwd(tmp_path):
     """The contract T2 introduces: script may live outside the project."""
     p = make_project(tmp_path)
-    env = dict(os.environ, HOME=str(tmp_path / 'home'))
+    env = _sandbox_env(home=tmp_path / 'home')
     event = json.dumps({'hook_event_name': 'SessionStart', 'session_id': 's1',
                         'cwd': str(p), 'prompt': 'SECRET-PROMPT'})
-    r = subprocess.run(['python3', str(SCRIPT), '--agent', 'Codex'],
+    r = subprocess.run([sys.executable, str(SCRIPT), '--agent', 'Codex'],
                        input=event, capture_output=True, text=True, env=env)
     assert r.returncode == 0
     runs = p / 'docs' / 'execution' / 'agent-runs'

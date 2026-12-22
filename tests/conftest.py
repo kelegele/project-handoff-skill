@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -29,13 +30,21 @@ def make_project(tmp_path, config=V1_CONFIG, git=True, home=None):
     return project
 
 
-def run_cmd(project, *flags, home=None):
-    """Run the repo SCRIPT directly (central-copy command model) with cwd=project."""
+def _sandbox_env(home=None):
+    """Sandbox home env: HOME everywhere; Windows expanduser reads USERPROFILE too."""
     env = dict(os.environ)
     if home is not None:
         env['HOME'] = str(home)
-    return subprocess.run(['python3', str(SCRIPT), *flags],
-                          capture_output=True, text=True, cwd=str(project), env=env)
+        if os.name == 'nt':
+            env['USERPROFILE'] = str(home)
+    return env
+
+
+def run_cmd(project, *flags, home=None):
+    """Run the repo SCRIPT directly (central-copy command model) with cwd=project."""
+    return subprocess.run([sys.executable, str(SCRIPT), *flags],
+                          capture_output=True, text=True, cwd=str(project),
+                          env=_sandbox_env(home))
 
 
 def run_hook(project, agent='Codex', event=None, cwd=None, home=None, raw_stdin=None):
@@ -50,11 +59,8 @@ def run_hook(project, agent='Codex', event=None, cwd=None, home=None, raw_stdin=
             'hook_event_name': 'SessionStart', 'session_id': 's1',
             'cwd': str(project), 'prompt': 'SECRET-PROMPT',
         })
-    env = dict(os.environ)
-    if home is not None:
-        env['HOME'] = str(home)
     return subprocess.run(
-        ['python3', str(deployed), '--agent', agent],
+        [sys.executable, str(deployed), '--agent', agent],
         input=payload, capture_output=True, text=True,
-        cwd=str(cwd or project), env=env,
+        cwd=str(cwd or project), env=_sandbox_env(home),
     )

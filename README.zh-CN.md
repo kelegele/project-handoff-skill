@@ -38,7 +38,7 @@ npx skills add kelegele/project-handoff-skill
 
 ## 什么场景需要它？
 
-- **你在多个 AI 编程客户端之间切换**——上午 Codex、下午 ZCode、晚上 Kimi，换客户端不想重新交代背景
+- **你在多个 AI 编程客户端之间切换**——上午 Codex、下午 Claude Code、晚上 Kimi，换客户端不想重新交代背景
 - **项目跨天跨周，会话开了又关**——每次回来想直接续上，而不是翻聊天记录拼凑进度
 - **被迫中途换工具**——配额用尽、上下文满了、某家模型某天不可用，新工具要立刻知道干到哪、哪些不能动
 - **吃过「漏讲一句」的亏**——忘了说上次否掉了 A 方案，agent 兴冲冲把它重做一遍；忘了说那个依赖有坑，它原样再踩一次
@@ -112,6 +112,7 @@ npx skills add kelegele/project-handoff-skill
 | 客户端 | 用户级指令入口 | 自动记录 |
 |---|---|---|
 | Codex | `~/.codex/AGENTS.md` | ✅ 钩子已在真实会话实证 |
+| Claude Code | `~/.claude/CLAUDE.md` | ✅ 钩子已在真实会话实证（headless 四事件全触发） |
 | ZCode | `~/.zcode/AGENTS.md` | 模板就绪，真实会话验收中 |
 | Kimi Code CLI | `~/.kimi-code/AGENTS.md` | Hook 与五类事件回放已实现；真实新会话待接线验收 |
 | Kimi Work | 通过本地 Skill 与项目文件接入 | 生命周期兼容性未验证，不假定复用 CLI Hooks |
@@ -119,7 +120,7 @@ npx skills add kelegele/project-handoff-skill
 
 Kimi CLI Hooks 位于 `$KIMI_CODE_HOME/config.toml`（默认 `~/.kimi-code/config.toml`），不是项目级文件。启用、查看和停用均须显式运行上表命令；配置工具只增删 `project-handoff:kimi-hooks:v1` 受管块，不重写其他 Hooks 或设置。提示词事件以纯文本注入交接路径，启动事件只负责记录。
 
-> 钩子自动记录需要 macOS 或 Linux、Python 3.9+。各客户端钩子成熟度不同，`--doctor` 会如实报告你本机每家的接线状态；接不上的客户端不影响文件交接。
+> 钩子脚本支持 macOS、Linux 与 Windows（Python 3.9+）。各客户端钩子成熟度不同，`--doctor` 会如实报告你本机每家的接线状态；接不上的客户端不影响文件交接。
 
 ## 隐私
 
@@ -136,8 +137,8 @@ project-handoff-skill/
 │       ├── STARTUP.md           # 新会话启动检查（含服务手册）
 │       └── templates/           # 开关 / 交接 / 钩子模板 + 核心脚本
 ├── docs/specs/                  # 设计文档
-├── tests/                       # 回放测试矩阵（91 个用例）
-└── .github/workflows/           # CI：macOS + Linux × Python 3.10 / 3.13
+├── tests/                       # 回放测试矩阵（100 个用例）
+└── .github/workflows/           # CI：macOS + Linux + Windows × Python 3.10 / 3.13
 ```
 
 ## 更新

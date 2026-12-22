@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Project-scoped lifecycle journal; never treats a turn ending as task completion."""
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -12,6 +11,17 @@ import tempfile
 from pathlib import Path
 import sys
 from datetime import datetime, timedelta
+
+try:
+    import fcntl
+
+    def _lock_exclusive(lock_file):
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+except ImportError:  # Windows 无 fcntl：msvcrt 字节锁保护同一临界区
+    import msvcrt
+
+    def _lock_exclusive(lock_file):
+        msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
 
 EVENTS = {'SessionStart', 'UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd'}
 
@@ -423,7 +433,18 @@ def cmd_kimi_hooks(action: str) -> int:
 
 
 HOOK_CONFIGS = {'.codex/hooks.json': 'Codex', '.zcode/config.json': 'ZCode',
+                '.claude/settings.json': 'ClaudeCode',
                 '.qwen/settings.json': 'QwenWork', '.pi/extensions/project-handoff.ts': 'Pi'}
+
+# 这些 JSON 配置常先于本系统存在（permissions、模型等）；存在但无本系统命令时按未接线报告。
+JSON_HOOK_CONFIGS = {'.codex/hooks.json', '.zcode/config.json', '.claude/settings.json'}
+
+
+def _parses_as_json_object(text: str) -> bool:
+    try:
+        return isinstance(json.loads(text), dict)
+    except ValueError:
+        return False
 
 
 def _hook_chain(root: Path):
@@ -439,8 +460,12 @@ def _hook_chain(root: Path):
         except OSError:
             chain.append((agent, rel, '存在但不可读'))
             continue
-        chain.append((agent, rel, '存在且命令指向本系统脚本' if 'agent_hook.py' in text
-                      else '存在但未指向本系统脚本'))
+        if 'agent_hook.py' in text:
+            chain.append((agent, rel, '存在且命令指向本系统脚本'))
+        elif rel in JSON_HOOK_CONFIGS and _parses_as_json_object(text):
+            chain.append((agent, rel, '未接线（文件已有其他配置，未改动）'))
+        else:
+            chain.append((agent, rel, '存在但未指向本系统脚本'))
     return chain
 
 
@@ -509,8 +534,8 @@ def cmd_doctor(root: Path) -> int:
     except OSError as exc:
         check(False, 'docs/execution 可写', type(exc).__name__)
     for agent, rel, state in _hook_chain(root):
-        if state == '未接线':
-            warn('入口链', f'{agent}（{rel}）未接线——文件交接仍可用（L0/L1）')
+        if state.startswith('未接线'):
+            warn('入口链', f'{agent}（{rel}）{state}——文件交接仍可用（L0/L1）')
         elif '未指向' in state or '不可读' in state:
             warn('入口链', f'{agent}（{rel}）{state}')
     kimi_path, kimi_state = _kimi_hook_state()
@@ -550,7 +575,8 @@ def cmd_gc(root: Path, keep_per_agent: int = 20, min_per_agent: int = 2,
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--agent', default=None, choices=['Codex', 'ZCode', 'QwenWork', 'Pi', 'Kimi', 'DSH'])
+    parser.add_argument('--agent', default=None,
+                        choices=['Codex', 'ZCode', 'ClaudeCode', 'QwenWork', 'Pi', 'Kimi', 'DSH'])
     parser.add_argument('--enable', action='store_true')
     parser.add_argument('--disable', action='store_true')
     parser.add_argument('--gc', action='store_true')
@@ -601,7 +627,7 @@ def main():
     # Per-session lock protects concurrent events; human notes are created once only.
     pid = event.get('pid')
     with (folder / '.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        _lock_exclusive(lock)
         lock.truncate(0)
         lock.write(heartbeat_payload(pid, now_dt))
         runtime = folder / 'runtime.json'

@@ -38,7 +38,7 @@ Once installed, every new session does one thing automatically: check the switch
 
 ## When do you need this?
 
-- **You switch between AI coding clients** — Codex in the morning, ZCode in the afternoon, Kimi at night; you don't want to re-brief on every switch
+- **You switch between AI coding clients** — Codex in the morning, Claude Code in the afternoon, Kimi at night; you don't want to re-brief on every switch
 - **Projects span days or weeks with sessions opening and closing** — you want to pick up where things left off, not reconstruct progress from chat history
 - **You're forced to switch tools mid-stream** — quota exhausted, context window full, a model temporarily unavailable; the new tool must instantly know what's done and what's untouchable
 - **You've been burned by a half-told story** — forgot to mention approach A was rejected, and the agent cheerfully rebuilt it; forgot the dependency had a pitfall, and it stepped in the same one
@@ -112,6 +112,7 @@ Grab `project-handoff.skill` from [Releases](https://github.com/kelegele/project
 | Client | User-level instruction entry | Auto-logging |
 |---|---|---|
 | Codex | `~/.codex/AGENTS.md` | ✅ Hook verified in real sessions |
+| Claude Code | `~/.claude/CLAUDE.md` | ✅ Hook verified in a real session (headless, all four events fired) |
 | ZCode | `~/.zcode/AGENTS.md` | Template ready; real-session acceptance in progress |
 | Pi | `~/.pi/AGENTS.md` | TS extension adapter; real-session acceptance pending |
 | Kimi Code CLI | `~/.kimi-code/AGENTS.md` | Five-event adapter and replay tests implemented; real-session wiring acceptance pending |
@@ -123,7 +124,7 @@ Kimi CLI hooks live in `$KIMI_CODE_HOME/config.toml` (default `~/.kimi-code/conf
 
 DeepSeek Harness auto-logging rides the official experimental bridge `@deepseek-ai/dsh-hooks-codex`: a machine-level `dsh-hooks.json` (referenced from the DSH profile) feeds SessionStart / UserPromptSubmit / Stop to the shared script with `--agent DSH`; hooks run with the session's working directory, so per-project on/off semantics are preserved. `Interrupt` / `SessionEnd` have no bridge mapping yet — orphaned runs are reclaimed by the heartbeat timeout.
 
-> Auto-logging hooks need macOS or Linux with Python 3.9+. Hook maturity varies per client; `--doctor` reports your machine's actual wiring honestly. Clients without hooks still get full file-based handoff.
+> The hook script runs on macOS, Linux, and Windows with Python 3.9+. Hook maturity varies per client; `--doctor` reports your machine's actual wiring honestly. Clients without hooks still get full file-based handoff.
 
 ## Privacy
 
@@ -140,8 +141,8 @@ project-handoff-skill/
 │       ├── STARTUP.md           # New-session check (with service manual)
 │       └── templates/           # Switch / handover / hook templates + core script
 ├── docs/specs/                  # Design documents
-├── tests/                       # Replay test matrix (91 cases)
-└── .github/workflows/           # CI: macOS + Linux × Python 3.10 / 3.13
+├── tests/                       # Replay test matrix (100 cases)
+└── .github/workflows/           # CI: macOS + Linux + Windows × Python 3.10 / 3.13
 ```
 
 ## Update

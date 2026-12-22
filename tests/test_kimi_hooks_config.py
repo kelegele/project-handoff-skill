@@ -1,7 +1,9 @@
 import importlib.util
+import json
 import os
 import stat
 import subprocess
+import sys
 
 import pytest
 
@@ -13,6 +15,11 @@ END = '# <<< project-handoff:kimi-hooks:v1 <<<'
 EVENTS = ['SessionStart', 'UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd']
 
 
+def json_escaped(text):
+    """命令以 JSON 落盘；POSIX 下与原串相同，Windows 反斜杠路径为转义形式。"""
+    return json.dumps(text)[1:-1]
+
+
 def run_kimi(project, kimi_home, *flags, home=None):
     env = dict(os.environ)
     env['HOME'] = str(home or project.parent / 'home')
@@ -20,7 +27,7 @@ def run_kimi(project, kimi_home, *flags, home=None):
     Path = type(project)
     Path(env['HOME']).mkdir(parents=True, exist_ok=True)
     return subprocess.run(
-        ['python3', str(SCRIPT), *flags],
+        [sys.executable, str(SCRIPT), *flags],
         capture_output=True, text=True, cwd=project, env=env,
     )
 
@@ -41,7 +48,7 @@ def test_enable_creates_five_hooks_and_status_is_read_only(tmp_path):
     )
     assert text.count('[[hooks]]') == 5
     assert text.count('timeout = 5') == 5
-    assert str(SCRIPT) in text
+    assert json_escaped(str(SCRIPT)) in text
     assert '--agent Kimi' in text
     assert not (project.parent / 'home' / '.kimi-code').exists()
 
@@ -196,13 +203,14 @@ def test_old_managed_script_path_is_updated(tmp_path):
     kimi_home = tmp_path / 'kimi-home'
     config = kimi_home / 'config.toml'
     assert run_kimi(project, kimi_home, '--kimi-hooks', 'enable').returncode == 0
-    config.write_text(config.read_text().replace(str(SCRIPT), '/old/agent_hook.py'))
+    text = config.read_text()
+    config.write_text(text.replace(json_escaped(str(SCRIPT)), '/old/agent_hook.py'))
 
     assert '已接线' in run_kimi(project, kimi_home, '--kimi-hooks', 'status').stdout
     updated = run_kimi(project, kimi_home, '--kimi-hooks', 'enable')
     assert updated.returncode == 0, updated.stderr
     assert '/old/agent_hook.py' not in config.read_text()
-    assert str(SCRIPT) in config.read_text()
+    assert json_escaped(str(SCRIPT)) in config.read_text()
 
 
 @pytest.mark.parametrize('argument', ['--agent=Kimi', "--agent 'Kimi'", '--agent "Kimi"'])
@@ -260,7 +268,8 @@ def test_write_uses_unique_temp_files_and_preserves_private_mode(tmp_path):
     assert victim.read_text() == 'DO-NOT-CHANGE'
     assert stale_tmp.is_symlink()
     assert not config.is_symlink()
-    assert stat.S_IMODE(config.stat().st_mode) == 0o600
+    if os.name != 'nt':  # 0o600 私有权限位是 POSIX 概念，Windows 无对应语义
+        assert stat.S_IMODE(config.stat().st_mode) == 0o600
 
 
 def test_replace_failure_is_nonzero_and_preserves_original(tmp_path, monkeypatch, capsys):

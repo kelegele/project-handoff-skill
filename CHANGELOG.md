@@ -2,6 +2,18 @@
 
 版本号：vMAJOR.MINOR.PATCH。MINOR 功能新增、PATCH 修订、MAJOR 架构级变更。
 
+## Unreleased
+
+### Added
+
+- Claude Code 支持：新增项目级钩子模板 `.claude/settings.json`（SessionStart / UserPromptSubmit / Stop / SessionEnd 四事件、`__COMMAND__` 占位；Claude Code 无 Interrupt 事件，中断 run 由心跳超时回收）；`--agent` 新增 `ClaudeCode`，指令入口 `~/.claude/CLAUDE.md`，事件走 Claude 风格 `hookSpecificOutput` / `systemMessage` 协议；真实 `claude -p` 会话实证四事件全触发、会话正常关闭
+- `--status` / `--doctor` 接线报告更诚实：`.claude/settings.json`、`.zcode/config.json`、`.codex/hooks.json` 已存在但属其他用途（如仅有 permissions）时报告「未接线（文件已有其他配置，未改动）」，不再误报「未指向本系统脚本」
+- 测试矩阵新增 Claude Code 模板、事件契约、隐私与状态诚实性用例（100 个）；CI 新增 Windows
+
+### Changed
+
+- 锁兼容 Windows：`fcntl` 缺失时降级为 `msvcrt` 字节锁，钩子脚本可在 Windows（Python 3.9+）运行；测试基建改用 `sys.executable` 并在 Windows 同步沙箱 `USERPROFILE`
+
 ## v0.4.0 - 2026-12-15
 
 ### Added
