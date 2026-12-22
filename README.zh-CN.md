@@ -76,6 +76,9 @@ npx skills add kelegele/project-handoff-skill
 |---|---|
 | `agent_hook.py --enable` | 为本项目开启交接（幂等，坏配置中止不碰文件） |
 | `agent_hook.py --disable` | 关闭（只翻开关，保留全部记录） |
+| `agent_hook.py --hooks enable` | 按本机环境生成项目级钩子：探测已装客户端，本机解释器自生成命令，Claude 写本地层，并合并 .gitignore 受管块（钩子配置永不入库） |
+| `agent_hook.py --hooks status` | 环境探测 + 各客户端接线矩阵（只读） |
+| `agent_hook.py --hooks disable` | 仅移除本系统条目，用户自有钩子保留 |
 | `agent_hook.py --doctor` | 体检：配置 / 钩子接线 / 权限 / 时区 |
 | `agent_hook.py --status` | 自解释报告：模式、入口链、文件所有权、最近运行、占用、卸载方法 |
 | `agent_hook.py --gc` | 轮转运行记录 + 交接记录瘦身 |
@@ -122,6 +125,8 @@ Kimi CLI Hooks 位于 `$KIMI_CODE_HOME/config.toml`（默认 `~/.kimi-code/confi
 
 > 钩子脚本支持 macOS、Linux 与 Windows（Python 3.9+）。各客户端钩子成熟度不同，`--doctor` 会如实报告你本机每家的接线状态；接不上的客户端不影响文件交接。
 
+项目级钩子接线用 `--hooks enable` 自动生成：只为本机已安装的客户端生成，命令使用本机解释器与脚本路径；enable 同时把钩子配置路径并进项目 `.gitignore` 受管块——**钩子配置是机器本地的，永不入库**，换机器各自重新接线即可。存量已入库的配置：执行 `git rm --cached <路径>` 后提交 `.gitignore`（`--hooks enable` / `--hooks status` 会自动给出该提示）。
+
 ## 隐私
 
 钩子只记录事件元数据（事件名、时间、会话编号），**从不记录**提示词、回复、命令内容或对话记录——有测试专门钉住这条承诺。运行记录留在每个项目自己的 `docs/execution/` 里，不外发。
@@ -162,6 +167,9 @@ git -C ~/.agents/skills/project-handoff pull   # 全局安装的路径；项目�
 > 更新后部分 agent 需重启或新开对话才能加载新版。
 
 ## FAQ
+
+**钩子配置会被提交到 git 吗？**
+不会。`--hooks enable` 自动把钩子配置路径并进项目 `.gitignore` 受管块——配置是机器本地的（本机解释器、本机脚本路径），换机器各自重新接线；已入库的存量配置按提示 `git rm --cached` 清出即可。
 
 **会反复问我开不开吗？**
 不会。首次询问一次，之后有效配置直接沿用；配置坏了会点名问题，不会装作没配置过。

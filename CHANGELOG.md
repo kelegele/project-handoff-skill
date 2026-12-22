@@ -2,6 +2,14 @@
 
 版本号：vMAJOR.MINOR.PATCH。MINOR 功能新增、PATCH 修订、MAJOR 架构级变更。
 
+## Unreleased
+
+### Added
+
+- 项目级钩子接线生成器：新增 `--hooks status|enable|disable`。enable 探测本机已安装客户端（家目录标记在位才生成），用运行时解释器与脚本绝对路径生成命令（Windows cmd 双引号 / POSIX shlex），幂等合并进各客户端项目配置：只更新指向本系统脚本的条目、补缺失事件，用户自有钩子与 permissions 等无关键一字不动，配置损坏即中止零写入；Claude Code 写本地层 `.claude/settings.local.json`（无 Interrupt，中断 run 心跳回收）；`.pi` 扩展自动渲染 `__HOOK_SCRIPT__`
+- enable 同时合并 `.gitignore` 受管块（`project-handoff:hook-configs:v1`）：钩子配置是机器本地的、永不入库，换机器各自重新接线；发现配置已被 git 跟踪时输出 `git rm --cached` 提示，不代改 git 索引（回应 issue #1）
+- `--status` / `--doctor` 入口链识别 `.claude/settings.local.json`；STARTUP 接线流程改为一律走 `--hooks enable`，不再手抄 `__COMMAND__`；新增 9 个接线测试（探测过滤、幂等、保留用户钩子、损坏中止、disable 清理、Pi 冲突中止、存量警告、gitignore 保护、状态矩阵），套件 109 用例
+
 ## v0.5.0 - 2026-12-22
 
 ### Added

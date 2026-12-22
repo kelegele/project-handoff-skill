@@ -433,11 +433,291 @@ def cmd_kimi_hooks(action: str) -> int:
 
 
 HOOK_CONFIGS = {'.codex/hooks.json': 'Codex', '.zcode/config.json': 'ZCode',
-                '.claude/settings.json': 'ClaudeCode',
+                '.claude/settings.json': 'ClaudeCode', '.claude/settings.local.json': 'ClaudeCode(本地)',
                 '.qwen/settings.json': 'QwenWork', '.pi/extensions/project-handoff.ts': 'Pi'}
 
+# ===== 项目级钩子接线生成（--hooks）：探测本机环境，按本机解释器与路径生成配置 =====
+# 钩子配置是机器本地的：生成的命令带本机绝对路径，enable 同时把目标路径并进 .gitignore
+# 受管块，保证配置永不入库、每台机器各自生成自己的。
+WIRING_BEGIN = '# >>> project-handoff:hook-configs:v1 >>>'
+WIRING_END = '# <<< project-handoff:hook-configs:v1 <<<'
+# agent -> (家目录探测标记, 项目级目标, 事件集, 配置形态)；Pi 扩展单独渲染，Kimi/DSH 走用户级专属命令。
+WIRING_TARGETS = {
+    'Codex': ('.codex', '.codex/hooks.json',
+              ('SessionStart', 'UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd'), 'flat'),
+    'ZCode': ('.zcode', '.zcode/config.json',
+              ('SessionStart', 'UserPromptSubmit', 'Stop', 'SessionEnd'), 'zcode'),
+    'QwenWork': ('.qwen', '.qwen/settings.json',
+                 ('SessionStart', 'UserPromptSubmit', 'Stop'), 'flat'),
+    'ClaudeCode': ('.claude', '.claude/settings.local.json',
+                   ('SessionStart', 'UserPromptSubmit', 'Stop', 'SessionEnd'), 'flat'),
+}
+PI_TARGET = '.pi/extensions/project-handoff.ts'
+WIRING_GITIGNORE = ('.codex/hooks.json', '.zcode/config.json', '.qwen/settings.json',
+                    '.claude/settings.local.json', PI_TARGET)
+WIRING_TRACK_SCAN = WIRING_GITIGNORE + ('.claude/settings.json',)  # 旧版接线遗留位
+
+
+def _quote_argv(argv):
+    """平台正确的命令行引用：Windows cmd 双引号，POSIX shlex 单引号。"""
+    if os.name == 'nt':
+        return ' '.join('"%s"' % a for a in argv)
+    return ' '.join(shlex.quote(a) for a in argv)
+
+
+def _hook_command(agent: str) -> str:
+    """生成的钩子命令：解释器=运行本生成器的 Python（本机必然可用），脚本=当前脚本绝对路径。"""
+    return _quote_argv([sys.executable, str(Path(__file__).resolve()), '--agent', agent])
+
+
+def _load_json_config(path: Path):
+    try:
+        return json.loads(path.read_text()), None
+    except (OSError, UnicodeError) as exc:
+        return None, f'不可读（{type(exc).__name__}）'
+    except ValueError:
+        return None, '不是合法 JSON'
+
+
+def _hooks_container(data, fmt: str):
+    hooks = data.setdefault('hooks', {})
+    return hooks.setdefault('events', {}) if fmt == 'zcode' else hooks
+
+
+def _is_our_hook(hook) -> bool:
+    return 'agent_hook.py' in str(hook.get('command', ''))
+
+
+def _merge_json_wiring(path: Path, agent: str, events, fmt: str, command: str) -> str:
+    """幂等合并：更新指向本系统脚本的命令、补缺失事件；其余条目一字不动。损坏即中止零写入。"""
+    if path.exists():
+        data, err = _load_json_config(path)
+        if err:
+            return f'中止：{path.name}{err}，未修改'
+    else:
+        data = {}
+    container = _hooks_container(data, fmt)
+    if fmt == 'zcode':
+        data['hooks'].setdefault('enabled', True)  # 新生成时与模板一致；用户显式关闭则保留 false
+    changed = False
+    for event in events:
+        entries = container.setdefault(event, [])
+        ours = [h for entry in entries for h in entry.get('hooks', []) if _is_our_hook(h)]
+        if ours:
+            for hook in ours:
+                if hook.get('command') != command:
+                    hook['command'] = command
+                    changed = True
+            continue
+        entries.append({'hooks': [{'type': 'command', 'command': command, 'timeout': 3}]})
+        changed = True
+    if not changed:
+        return '已是最新接线'
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_json(path, data)
+    return '已写入'
+
+
+def _strip_json_wiring(path: Path, fmt: str) -> str:
+    if not path.exists():
+        return '无接线'
+    data, err = _load_json_config(path)
+    if err:
+        return f'中止：{path.name}{err}，未修改'
+    container = _hooks_container(data, fmt)
+    changed = False
+    for event in list(container):
+        kept = []
+        for entry in container[event]:
+            hooks = [h for h in entry.get('hooks', []) if not _is_our_hook(h)]
+            if len(hooks) != len(entry.get('hooks', [])):
+                changed = True
+            if hooks:
+                entry['hooks'] = hooks
+                kept.append(entry)
+        if kept:
+            container[event] = kept
+        else:
+            del container[event]
+            changed = True
+    if changed:
+        atomic_json(path, data)
+        return '已移除本系统条目'
+    return '无接线'
+
+
+def _merge_gitignore_block(root: Path) -> str:
+    gitignore = root / '.gitignore'
+    text = gitignore.read_text() if gitignore.is_file() else ''
+    begins, ends = text.count(WIRING_BEGIN), text.count(WIRING_END)
+    if begins != ends or begins > 1:
+        return '中止：受管标记不完整或重复，未修改'
+    block = WIRING_BEGIN + '\n' + '\n'.join(WIRING_GITIGNORE) + '\n' + WIRING_END
+    if begins:
+        start = text.index(WIRING_BEGIN)
+        end = text.index(WIRING_END) + len(WIRING_END)
+        if text[start:end] == block:
+            return '受管块已是最新'
+        gitignore.write_text(text[:start] + block + text[end:])
+        return '受管块已规范化'
+    separator = '' if not text or text.endswith(('\n', '\r')) else '\n'
+    gitignore.write_text(text + separator + block + '\n')
+    return '已合并受管块'
+
+
+def _strip_gitignore_block(root: Path) -> str:
+    gitignore = root / '.gitignore'
+    if not gitignore.is_file():
+        return '无受管块'
+    text = gitignore.read_text()
+    begins, ends = text.count(WIRING_BEGIN), text.count(WIRING_END)
+    if begins != ends or begins > 1:
+        return '中止：受管标记异常，未修改'
+    if begins == 0:
+        return '无受管块'
+    start = text.index(WIRING_BEGIN)
+    end = text.index(WIRING_END) + len(WIRING_END)
+    tail = text[end:]
+    if tail.startswith('\r\n'):
+        tail = tail[2:]
+    elif tail.startswith('\n'):
+        tail = tail[1:]
+    gitignore.write_text(text[:start] + tail)
+    return '已移除受管块'
+
+
+def _render_pi_extension() -> str:
+    """渲染 pi 适配扩展：HOOK_SCRIPT 指向当前脚本绝对路径（TS 字符串字面量）。"""
+    template_path = _templates_dir() / '.pi' / 'extensions' / 'project-handoff.ts'
+    try:
+        template = template_path.read_text()
+    except OSError:
+        return None
+    return template.replace('"__HOOK_SCRIPT__"', json.dumps(str(Path(__file__).resolve())))
+
+
+def _merge_pi(root: Path, detected: bool) -> str:
+    target = root / PI_TARGET
+    if not detected:
+        if target.exists() and 'agent_hook.py' in target.read_text():
+            return '已接线（本机未探测到 pi，未改动；如需迁移请手动处理）'
+        return '未生成（本机未探测到 pi）'
+    if target.exists():
+        text = target.read_text()
+        if 'agent_hook.py' not in text and '__HOOK_SCRIPT__' not in text:
+            return '中止：同名扩展已存在且不属于本系统，未修改'
+    rendered = _render_pi_extension()
+    if rendered is None:
+        return '中止：找不到 .pi 扩展模板（请用安装副本的脚本执行）'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() and target.read_text() == rendered:
+        return '已是最新接线'
+    target.write_text(rendered)
+    return '已写入'
+
+
+def _detected_clients() -> list:
+    home = Path.home()
+    return [agent for agent, (marker, _, _, _) in WIRING_TARGETS.items()
+            if (home / marker).is_dir()]
+
+
+def _git_tracked(root: Path, rel: str) -> bool:
+    try:
+        out = subprocess.run(['git', '-C', str(root), 'ls-files', '--error-unmatch', rel],
+                             capture_output=True, text=True, timeout=5)
+        return out.returncode == 0
+    except Exception:
+        return False
+
+
+def cmd_hooks(action: str, root: Path) -> int:
+    lock_mode = 'msvcrt' if 'msvcrt' in sys.modules else 'fcntl'
+    if action == 'status':
+        print('== 钩子接线 ==')
+        print(f'生成环境：{sys.executable}；平台：{os.name}；锁：{lock_mode}')
+        print(f'探测到客户端：{"、".join(_detected_clients()) or "（家目录未见已知客户端）"}')
+        for agent, (marker, target, _, _) in WIRING_TARGETS.items():
+            path = root / target
+            installed = '在位' if (Path.home() / marker).is_dir() else '未安装'
+            if not path.is_file():
+                state = '未生成'
+            else:
+                try:
+                    state = '已接线' if 'agent_hook.py' in path.read_text() else '存在但无本系统命令'
+                except OSError:
+                    state = '不可读'
+            print(f'  - {agent}：客户端{installed}；{target} {state}')
+        pi_path = root / PI_TARGET
+        pi_state = '未生成'
+        if pi_path.is_file():
+            pi_state = '已接线' if 'agent_hook.py' in pi_path.read_text() else '存在但无本系统命令'
+        print(f'  - Pi：客户端'
+              f'{"在位" if (Path.home() / ".pi").is_dir() else "未安装"}；{PI_TARGET} {pi_state}')
+        gitignore = root / '.gitignore'
+        block = '受管块在位' if gitignore.is_file() and WIRING_BEGIN in gitignore.read_text() else '未合并'
+        print(f'  - .gitignore：{block}')
+        for rel in WIRING_TRACK_SCAN:
+            if _git_tracked(root, rel):
+                print(f'  [存量警告] {rel} 已被 git 跟踪：'
+                      f'其他机器会拿到本机路径，请执行 git rm --cached "{rel}"')
+        return 0
+    if action == 'enable':
+        detected = _detected_clients()
+        failures = 0
+        print(f'探测到客户端：{"、".join(detected) or "（无）"}')
+        for agent in detected:
+            _, target, events, fmt = WIRING_TARGETS[agent]
+            result = _merge_json_wiring(root / target, agent, events, fmt, _hook_command(agent))
+            if result.startswith('中止'):
+                failures += 1
+            print(f'  - {agent} → {target}：{result}')
+        pi_result = _merge_pi(root, (Path.home() / '.pi').is_dir())
+        if pi_result.startswith('中止'):
+            failures += 1
+        print(f'  - Pi → {PI_TARGET}：{pi_result}')
+        print(f'  - .gitignore：{_merge_gitignore_block(root)}')
+        for rel in WIRING_TRACK_SCAN:
+            if _git_tracked(root, rel):
+                print(f'  [存量警告] {rel} 已被 git 跟踪：'
+                      f'其他机器会拿到本机路径，请执行 git rm --cached "{rel}"')
+        if failures:
+            print('存在中止项：对应文件未修改，请先处理再重跑。')
+            return 2
+        print('完成。验证：python3 <安装副本> --hooks status')
+        return 0
+    # disable：无论是否探测到客户端，凡存在的目标文件都清本系统条目
+    for _, (marker, target, _, fmt) in WIRING_TARGETS.items():
+        print(f'  - {target}：{_strip_json_wiring(root / target, fmt)}')
+    print(f'  - {PI_TARGET}：{_strip_pi(root)}')
+    print(f'  - .gitignore：{_strip_gitignore_block(root)}')
+    return 0
+
+
+def _strip_pi(root: Path) -> str:
+    target = root / PI_TARGET
+    if not target.is_file():
+        return '无接线'
+    try:
+        text = target.read_text()
+    except OSError:
+        return '不可读，未修改'
+    if 'agent_hook.py' not in text:
+        return '无接线'
+    template_path = _templates_dir() / '.pi' / 'extensions' / 'project-handoff.ts'
+    try:
+        if text == template_path.read_text().replace('"__HOOK_SCRIPT__"',
+                                                     json.dumps(str(Path(__file__).resolve()))):
+            target.unlink()
+            return '已移除（本系统生成的扩展文件）'
+    except OSError:
+        pass
+    return '内容与当前生成物不一致，未删除（请人工确认后手动处理）'
+
 # 这些 JSON 配置常先于本系统存在（permissions、模型等）；存在但无本系统命令时按未接线报告。
-JSON_HOOK_CONFIGS = {'.codex/hooks.json', '.zcode/config.json', '.claude/settings.json'}
+JSON_HOOK_CONFIGS = {'.codex/hooks.json', '.zcode/config.json', '.claude/settings.json',
+                     '.claude/settings.local.json'}
 
 
 def _parses_as_json_object(text: str) -> bool:
@@ -583,9 +863,16 @@ def main():
     parser.add_argument('--status', action='store_true')
     parser.add_argument('--doctor', action='store_true')
     parser.add_argument('--kimi-hooks', choices=['enable', 'status', 'disable'])
+    parser.add_argument('--hooks', choices=['status', 'enable', 'disable'])
     args = parser.parse_args()
     if args.kimi_hooks:
         return cmd_kimi_hooks(args.kimi_hooks)
+    if args.hooks:
+        root = resolve_project_root(Path.cwd(), Path.home())
+        if root is None:
+            print('未找到项目根（向上未命中 .agent-handoff.json 或 .git），未做任何修改。')
+            return 2
+        return cmd_hooks(args.hooks, root)
     if args.enable or args.disable or args.gc or args.status or args.doctor:
         root = resolve_project_root(Path.cwd(), Path.home())
         if root is None:
