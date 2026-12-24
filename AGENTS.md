@@ -47,9 +47,11 @@
 - 模板与仓库根的 dogfood 接线副本（`scripts/`、`.pi/`、`.codex/`）改任一侧必须核对另一侧同步；2026-11-12 根 `scripts/agent_hook.py` 仍为旧版待同步
 - `HANDOVER.md` 在 `.gitignore`，只存本地不入库，发布筛选产物时注意
 - 本机私有文件走 gitignore（`HANDOVER.md`、`.agent-handoff.json`、`scripts/`、各客户端钩子配置）：拉取前对照 `git status --ignored` 与远端新增文件，同名本机文件会被快进静默覆盖（2026-12-23 本机 AGENTS.md 实例）
+- 经 stdin FIFO 驱动长驻 CLI（如 SkillHub 发布会话）时，bash 工具中断 ≠ 命令未送达——写入可能已生效，断言状态前必须回读进程 out/err 核实
 
 ## Release Workflow
 
 - 发版：CHANGELOG 的 Unreleased 定版 `vX.Y.Z - 日期` → `git commit -m "Release vX.Y.Z"` → push → `gh release create vX.Y.Z --target <完整40位SHA>`（短 SHA 报 422）；commit 与 tag 一起推
 - 版本号：MINOR=新功能、PATCH=修订、MAJOR=架构级（CHANGELOG 头部有自述）
 - `project-handoff.skill` 包不在 git 内，tag 不自动含新包；发 Release 需单独重打包上传
+- SkillHub 发布：平台白名单拒 LICENSE/.ts/.toml，__pycache__/*.pyc 一并剔除；Skill ID project-handoff 已被占用，现用 project-handoff-skill
